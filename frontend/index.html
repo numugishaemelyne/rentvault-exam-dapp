@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RentVault — Decentralized Rental Security Deposit Escrow</title>
+<script src="./ethers.umd.min.js"></script>
+  <script src="./contract-config.js"></script>
+  <style>
+    :root { --primary: #0f4c81; --accent: #059669; --danger: #dc2626; --bg: #f1f5f9; --card: #ffffff; --text: #0f172a; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); max-width: 1050px; margin: 0 auto; padding: 1.5rem; }
+    header { display: flex; justify-content: space-between; align-items: center; background: var(--primary); color: white; padding: 1.25rem 1.5rem; border-radius: 10px; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem; }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    header p { margin: 0.25rem 0 0; font-size: 0.85rem; opacity: 0.9; }
+    button { cursor: pointer; border: none; border-radius: 6px; padding: 0.65rem 1rem; font-weight: 600; font-size: 0.9rem; transition: opacity 0.15s; }
+    button:hover { opacity: 0.9; }
+    .btn-connect { background: #f59e0b; color: #0f172a; }
+    .btn-primary { background: var(--primary); color: white; width: 100%; }
+    .btn-success { background: var(--accent); color: white; width: 100%; }
+    .btn-danger { background: var(--danger); color: white; width: 100%; }
+    .status-bar { background: var(--card); padding: 0.9rem 1.25rem; border-radius: 8px; margin-bottom: 1.5rem; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0.75rem; font-size: 0.88rem; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; }
+    .card { background: var(--card); padding: 1.25rem; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    .card h2 { margin-top: 0; font-size: 1.05rem; color: var(--primary); border-bottom: 1px solid #e2e8f0; padding-bottom: 0.5rem; }
+    label { display: block; font-size: 0.82rem; font-weight: 600; margin: 0.65rem 0 0.25rem; color: #475569; }
+    input { width: 100%; box-sizing: border-box; padding: 0.55rem 0.75rem; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; margin-bottom: 0.5rem; }
+    .tx-log { background: #0f172a; color: #e2e8f0; padding: 1rem; border-radius: 8px; font-family: monospace; font-size: 0.82rem; max-height: 190px; overflow-y: auto; margin-bottom: 1.5rem; }
+    .tx-log a { color: #38bdf8; }
+    table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+    th, td { padding: 0.7rem 0.9rem; text-align: left; border-bottom: 1px solid #e2e8f0; font-size: 0.85rem; }
+    th { background: #e2e8f0; }
+    .badge { padding: 0.2rem 0.55rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; background: #dbeafe; color: #1e40af; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>RentVault — Rental Security Deposit Escrow</h1>
+      <p>Ethereum Sepolia Testnet DApp | Smart Contract: <span id="contract-addr">Loading...</span></p>
+    </div>
+    <button id="connectBtn" class="btn-connect">Connect MetaMask</button>
+  </header>
+
+  <div class="status-bar">
+    <div><strong>Connected Wallet:</strong> <span id="wallet-addr">Not connected</span></div>
+    <div><strong>Network:</strong> <span id="network-name">—</span></div>
+    <div><strong>Arbiter:</strong> <span id="arbiter-addr">—</span></div>
+    <div><strong>Total Leases:</strong> <span id="total-leases">0</span></div>
+  </div>
+
+  <div class="tx-log" id="tx-log">Ready. Connect MetaMask on Sepolia (Chain ID: 11155111) to interact with RentVaultEscrow...</div>
+
+  <div class="grid">
+    <!-- 1. Create Lease -->
+    <div class="card">
+      <h2>1. Create Rental Lease (Landlord)</h2>
+      <label>Tenant Wallet Address</label>
+      <input type="text" id="tenantInput" placeholder="0x..." />
+      <label>Security Deposit (ETH)</label>
+      <input type="text" id="depositInput" value="0.001" />
+      <label>Lease Duration (Days from now)</label>
+      <input type="number" id="daysInput" value="30" />
+      <label>Property Reference / IPFS CID</label>
+      <input type="text" id="propRefInput" value="Kigali-Apt-4B-Inspection-CID" />
+      <button class="btn-primary" onclick="createLease()">Create Lease Agreement</button>
+    </div>
+
+    <!-- 2. Fund or Refund Lease -->
+    <div class="card">
+      <h2>2. Fund Deposit / Approve Refund</h2>
+      <label>Lease ID</label>
+      <input type="number" id="actionLeaseId" value="1" />
+      <label>Deposit Amount to Lock (ETH — for Tenant)</label>
+      <input type="text" id="fundEthInput" value="0.001" />
+      <button class="btn-success" style="margin-bottom:0.6rem;" onclick="fundDeposit()">Lock Security Deposit (Tenant)</button>
+      <button class="btn-primary" onclick="approveRefund()">Approve Full Refund (Landlord / Tenant)</button>
+    </div>
+
+    <!-- 3. Dispute & Arbiter Resolution -->
+    <div class="card">
+      <h2>3. Dispute & Arbiter Split Resolution</h2>
+      <label>Lease ID</label>
+      <input type="number" id="disputeLeaseId" value="1" />
+      <label>Dispute Reason (if raising dispute)</label>
+      <input type="text" id="disputeReason" placeholder="Checkout inspection damage contested" />
+      <button class="btn-danger" style="margin-bottom:0.75rem;" onclick="raiseDispute()">Raise Deposit Dispute</button>
+      <label>Arbiter Split — Tenant Share / Landlord Share (ETH)</label>
+      <div style="display:flex; gap:0.5rem;">
+        <input type="text" id="tenantShareInput" value="0.0006" placeholder="Tenant ETH" />
+        <input type="text" id="landlordShareInput" value="0.0004" placeholder="Landlord ETH" />
+      </div>
+      <button class="btn-primary" onclick="resolveDispute()">Resolve Dispute (Arbiter Only)</button>
+    </div>
+  </div>
+
+  <h2>On-Chain Lease Registry (Live State)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th>ID</th>
+        <th>Landlord</th>
+        <th>Tenant</th>
+        <th>Deposit (ETH)</th>
+        <th>Locked (ETH)</th>
+        <th>Status</th>
+        <th>Property Ref</th>
+      </tr>
+    </thead>
+    <tbody id="leases-tbody">
+      <tr><td colspan="7">Connect wallet to load leases...</td></tr>
+    </tbody>
+  </table>
+
+  <script src="./app.js"></script>
+</body>
+</html>
